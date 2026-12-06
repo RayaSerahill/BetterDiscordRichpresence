@@ -9,6 +9,9 @@ namespace BetterDiscordRichPresence.Windows
 {
     public class ConfigWindow : Window, IDisposable
     {
+        private static readonly Vector4 ButtonWarningColor = new(0.95f, 0.7f, 0.25f, 1f);
+        private static readonly Vector4 ButtonNoteColor = new(0.7f, 0.7f, 0.7f, 1f);
+
         private readonly Plugin plugin;
         private readonly Configuration configuration;
         private Task<WidgetUpdateResult>? widgetUpdateTask;
@@ -270,7 +273,7 @@ namespace BetterDiscordRichPresence.Windows
 
         private void DrawButtonSettings()
         {
-            ImGui.TextWrapped("These are the settings affecting rich presence buttons. Buttons show up in your full profile and you can give people links to your website, social media, discord server or anything really in here. To enable a button it needs both text and a link!");
+            ImGui.TextWrapped("These are the settings affecting rich presence buttons. Buttons show up in your full profile and you can give people links to your website, social media, discord server or anything really in here. To enable a button it needs both text and a link! Keep the text short (31 characters at most) and make the link a full URL like https://example.com");
             if (!ImGui.BeginTable("bd_config_table", 4, ImGuiTableFlags.SizingStretchProp))
                 return;
 
@@ -340,6 +343,38 @@ namespace BetterDiscordRichPresence.Windows
             ImGui.SameLine(); ImGui.TextDisabled("Link");
 
             ImGui.EndTable();
+
+            DrawButtonFeedback(1, configuration.Text, configuration.Link);
+            DrawButtonFeedback(2, configuration.Text2, configuration.Link2);
+        }
+
+        // Says why a button will not show up in Discord, or what its link is sent as when https://
+        // had to be added to it.
+        private static void DrawButtonFeedback(int number, string? text, string? link)
+        {
+            var problem = PresenceButtonFactory.Validate(text, link, out var normalizedLink);
+            switch (problem)
+            {
+                case PresenceButtonProblem.MissingLabel:
+                case PresenceButtonProblem.MissingLink:
+                    // An empty box is covered by the description above the table.
+                    return;
+
+                case PresenceButtonProblem.None:
+                    if (string.Equals(normalizedLink, link?.Trim(), StringComparison.Ordinal))
+                        return;
+
+                    ImGui.PushStyleColor(ImGuiCol.Text, ButtonNoteColor);
+                    ImGui.TextWrapped($"Button {number} will open {normalizedLink}");
+                    ImGui.PopStyleColor();
+                    return;
+
+                default:
+                    ImGui.PushStyleColor(ImGuiCol.Text, ButtonWarningColor);
+                    ImGui.TextWrapped($"Button {number} is not shown: {PresenceButtonFactory.Describe(problem)}.");
+                    ImGui.PopStyleColor();
+                    return;
+            }
         }
 
         private void DrawImageSettings()
