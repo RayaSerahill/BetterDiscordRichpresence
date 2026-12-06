@@ -706,7 +706,21 @@ namespace BetterDiscordRichPresence
             return $"{collected}/{companionTotal}";
         }
 
+        // Called from the draw loop, the framework loop and game events. An exception escaping from
+        // here makes Dalamud stop drawing the plugin, so a failed presence update is logged instead.
         internal void UpdateRichPresence()
+        {
+            try
+            {
+                SendRichPresence();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to update Discord rich presence.");
+            }
+        }
+
+        private void SendRichPresence()
         {
             if (discordService == null || !discordService.IsInitialized)
                 InitializeDiscord();
