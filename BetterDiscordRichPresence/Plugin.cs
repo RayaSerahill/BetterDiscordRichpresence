@@ -767,12 +767,28 @@ namespace BetterDiscordRichPresence
 
             var buttons = new List<Button>();
             if (Configuration.Enabled && Configuration.IsPrimaryButtonConfigured())
-                buttons.Add(new Button { Label = Configuration.Text, Url = Configuration.Link });
+                AddPresenceButton(buttons, 1, Configuration.Text, Configuration.Link);
             if (Configuration.Enabled2 && Configuration.IsSecondaryButtonConfigured())
-                buttons.Add(new Button { Label = Configuration.Text2, Url = Configuration.Link2 });
+                AddPresenceButton(buttons, 2, Configuration.Text2, Configuration.Link2);
             presence.Buttons = buttons.ToArray();
 
             discordService.SetPresence(presence);
+        }
+
+        // Button text and links come straight from the config window. DiscordRPC throws on the ones
+        // it does not accept, so a button that fails validation is left out instead.
+        private static void AddPresenceButton(List<Button> buttons, int number, string? label, string? link)
+        {
+            if (PresenceButtonFactory.TryCreate(label, link, out var button, out var problem))
+            {
+                buttons.Add(button);
+                return;
+            }
+
+            Log.Warning(
+                "Leaving rich presence button {Number} out: {Problem}.",
+                number,
+                PresenceButtonFactory.Describe(problem));
         }
 
         private unsafe int GetPartySize()
