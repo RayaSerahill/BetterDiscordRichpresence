@@ -10,7 +10,9 @@
 - Updates automatically when you log in, change areas or join a party.
 - Two customizable buttons for linking your friends anywhere you like.
 - Pick your own large image key and Discord app ID.
-- `/drp reload` command to refresh your status whenever you want.
+- `/drp refresh` command to refresh your status whenever you want.
+- `/drp on`, `/drp off` and `/drp toggle` to show or pause your rich presence.
+- Hide your location, or your whole rich presence, in the zones you pick. Your house stays your secret.
 
 ---
 

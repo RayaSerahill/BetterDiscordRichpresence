@@ -9,8 +9,14 @@ namespace BetterDiscordRichPresence.Windows
 {
     public class ConfigWindow : Window, IDisposable
     {
-        private static readonly Vector4 ButtonWarningColor = new(0.95f, 0.7f, 0.25f, 1f);
+        private static readonly Vector4 WarningColor = new(0.95f, 0.7f, 0.25f, 1f);
         private static readonly Vector4 ButtonNoteColor = new(0.7f, 0.7f, 0.7f, 1f);
+        private static readonly ZoneVisibility[] ZoneVisibilityOptions =
+        {
+            ZoneVisibility.Show,
+            ZoneVisibility.HideLocation,
+            ZoneVisibility.HidePresence,
+        };
 
         private readonly Plugin plugin;
         private readonly Configuration configuration;
@@ -370,7 +376,7 @@ namespace BetterDiscordRichPresence.Windows
                     return;
 
                 default:
-                    ImGui.PushStyleColor(ImGuiCol.Text, ButtonWarningColor);
+                    ImGui.PushStyleColor(ImGuiCol.Text, WarningColor);
                     ImGui.TextWrapped($"Button {number} is not shown: {PresenceButtonFactory.Describe(problem)}.");
                     ImGui.PopStyleColor();
                     return;
@@ -387,18 +393,27 @@ namespace BetterDiscordRichPresence.Windows
                 UpdateConfig(() => configuration.ImageUrl = imageUrl);
 
             ImGui.Separator();
-            ImGui.Text("Zone Specific Images");
+            ImGui.Text("Zone Specific Settings");
             ImGui.Separator();
+            ImGui.TextWrapped("Each zone can have its own image. A zone can also hide its location, which puts the text below in place of {Location}, or hide rich presence completely for as long as you are there. Handy for your house ^^");
+            ImGui.Text("Hidden location text");
+            ImGui.SameLine();
+            var hiddenLocationText = configuration.HiddenLocationText ?? string.Empty;
+            if (ImGui.InputText("##bd_hidden_location_text", ref hiddenLocationText, 128))
+                UpdateZoneConfig(() => configuration.HiddenLocationText = hiddenLocationText);
 
             if (ImGui.Button("Add Zone"))
                 UpdateConfig(() => configuration.ZoneImages.Add(new ZoneImage()));
 
-            if (ImGui.BeginTable("bd_zone_images_table", 4, ImGuiTableFlags.SizingFixedFit))
+            if (ImGui.BeginTable("bd_zone_images_table", 5, ImGuiTableFlags.SizingStretchProp))
             {
+                // The two text columns share whatever width the fixed ones leave, so the table
+                // fits the window instead of running past its edge.
                 ImGui.TableSetupColumn("Enabled", ImGuiTableColumnFlags.WidthFixed, 80f);
-                ImGui.TableSetupColumn("Area", ImGuiTableColumnFlags.WidthFixed, 200f);      // Set uniform width
-                ImGui.TableSetupColumn("Image URL", ImGuiTableColumnFlags.WidthFixed, 200f); // Set uniform width
-                ImGui.TableSetupColumn("Delete", ImGuiTableColumnFlags.WidthFixed, 90f);
+                ImGui.TableSetupColumn("Area", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("Image URL", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("Visibility", ImGuiTableColumnFlags.WidthFixed, 130f);
+                ImGui.TableSetupColumn("Delete", ImGuiTableColumnFlags.WidthFixed, 65f);
 
 
                 for (var i = 0; i < configuration.ZoneImages.Count; i++)
@@ -409,25 +424,38 @@ namespace BetterDiscordRichPresence.Windows
                     ImGui.TableSetColumnIndex(0);
                     var zoneEnabled = zone.Enabled;
                     if (ImGui.Checkbox($"##zone_enabled_{i}", ref zoneEnabled))
-                        UpdateConfig(() => configuration.ZoneImages[i].Enabled = zoneEnabled);
+                        UpdateZoneConfig(() => configuration.ZoneImages[i].Enabled = zoneEnabled);
                     ImGui.SameLine(); ImGui.TextDisabled("Enabled");
 
                     ImGui.TableSetColumnIndex(1);
                     var area = zone.Area ?? string.Empty;
                     if (ImGui.InputText($"##zone_area_{i}", ref area, 100))
-                        UpdateConfig(() => configuration.ZoneImages[i].Area = area);
+                        UpdateZoneConfig(() => configuration.ZoneImages[i].Area = area);
                     ImGui.SameLine(); ImGui.TextDisabled("Zone");
 
                     ImGui.TableSetColumnIndex(2);
                     var url = zone.ImageUrl ?? string.Empty;
                     if (ImGui.InputText($"##zone_url_{i}", ref url, 100))
-                        UpdateConfig(() => configuration.ZoneImages[i].ImageUrl = url);
+                        UpdateZoneConfig(() => configuration.ZoneImages[i].ImageUrl = url);
                     ImGui.SameLine(); ImGui.TextDisabled("Image URL");
 
                     ImGui.TableSetColumnIndex(3);
+                    ImGui.SetNextItemWidth(-1);
+                    if (ImGui.BeginCombo($"##zone_visibility_{i}", DescribeZoneVisibility(zone.Visibility)))
+                    {
+                        foreach (var visibility in ZoneVisibilityOptions)
+                        {
+                            if (ImGui.Selectable(DescribeZoneVisibility(visibility), visibility == zone.Visibility))
+                                UpdateZoneConfig(() => configuration.ZoneImages[i].Visibility = visibility);
+                        }
+
+                        ImGui.EndCombo();
+                    }
+
+                    ImGui.TableSetColumnIndex(4);
                     if (ImGui.Button($"Remove##zone_remove_{i}"))
                     {
-                        UpdateConfig(() => configuration.ZoneImages.RemoveAt(i));
+                        UpdateZoneConfig(() => configuration.ZoneImages.RemoveAt(i));
                         break;
                     }
                 }
@@ -436,17 +464,42 @@ namespace BetterDiscordRichPresence.Windows
             }
         }
 
+        private static string DescribeZoneVisibility(ZoneVisibility visibility)
+            => visibility switch
+            {
+                ZoneVisibility.HideLocation => "Hide location",
+                ZoneVisibility.HidePresence => "Hide presence",
+                _ => "Show",
+            };
+
         private void DrawGeneralSettings()
         {
             ImGui.TextWrapped("These are the general settings affecting rich presence only");
+            DrawPresenceToggle();
+
             if (ImGui.CollapsingHeader("Status text", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawStatusTextSettings();
 
             if (ImGui.CollapsingHeader("Buttons", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawButtonSettings();
 
-            if (ImGui.CollapsingHeader("Custom Images", ImGuiTreeNodeFlags.DefaultOpen))
+            if (ImGui.CollapsingHeader("Images and Zones", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawImageSettings();
+        }
+
+        private void DrawPresenceToggle()
+        {
+            var presenceEnabled = configuration.PresenceEnabled;
+            if (ImGui.Checkbox("Show rich presence", ref presenceEnabled))
+                plugin.SetPresenceEnabled(presenceEnabled);
+            ImGui.SameLine(); ImGui.TextDisabled("Also /drp on, /drp off and /drp toggle");
+
+            if (configuration.PresenceEnabled)
+                return;
+
+            ImGui.PushStyleColor(ImGuiCol.Text, WarningColor);
+            ImGui.TextWrapped("Rich presence is paused. Discord shows nothing from it until you turn it back on.");
+            ImGui.PopStyleColor();
         }
 
         private void DrawStatusTextSettings()
@@ -562,6 +615,14 @@ namespace BetterDiscordRichPresence.Windows
             applyChanges();
             configuration.NormalizeButtonSettings();
             configuration.Save();
+        }
+
+        // Zone entries decide what Discord may see, so a change to one is sent out right away
+        // instead of waiting for the next zone or party change.
+        private void UpdateZoneConfig(Action applyChanges)
+        {
+            UpdateConfig(applyChanges);
+            plugin.UpdateRichPresence();
         }
     }
 }
