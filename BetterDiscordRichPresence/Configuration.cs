@@ -22,6 +22,14 @@ namespace BetterDiscordRichPresence
         public ZoneVisibility Visibility { get; set; } = ZoneVisibility.Show;
     }
 
+    // A character the plugin has been told about, and whether Discord gets to hear from it
+    public class CharacterEntry
+    {
+        public string Name { get; set; } = string.Empty;
+        public uint HomeWorldId { get; set; }
+        public bool Hidden { get; set; } = true;
+    }
+
     public class WidgetFreeCompanyCacheEntry
     {
         public string CharacterName { get; set; } = string.Empty;
@@ -37,6 +45,11 @@ namespace BetterDiscordRichPresence
 
         // Master switch for rich presence, also flipped by /drp on, off and toggle
         public bool PresenceEnabled { get; set; } = true;
+
+        // Per-character visibility. A hidden character sends nothing to Discord, no rich presence
+        // and no widget updates. A character that is not listed follows HideUnlistedCharacters.
+        public bool HideUnlistedCharacters { get; set; } = false;
+        public List<CharacterEntry> Characters { get; set; } = new List<CharacterEntry>();
 
         // Stands in for {Location} in zones that hide their location
         public const string DefaultHiddenLocationText = "a private place";
@@ -120,6 +133,46 @@ namespace BetterDiscordRichPresence
                && HasValue(WidgetStat5Label)
                && HasValue(WidgetStat6Value)
                && HasValue(WidgetStat6Label);
+
+        // Characters are told apart by name and home world, so a visit to another world changes nothing
+        public CharacterEntry? FindCharacter(string name, uint homeWorldId)
+        {
+            Characters ??= new List<CharacterEntry>();
+
+            foreach (var entry in Characters)
+            {
+                if (entry.HomeWorldId == homeWorldId
+                    && string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return entry;
+            }
+
+            return null;
+        }
+
+        public bool IsCharacterHidden(string name, uint homeWorldId)
+            => FindCharacter(name, homeWorldId)?.Hidden ?? HideUnlistedCharacters;
+
+        // Lists the character when it is not listed yet. Returns whether anything changed.
+        public bool SetCharacterHidden(string name, uint homeWorldId, bool hidden)
+        {
+            var entry = FindCharacter(name, homeWorldId);
+            if (entry == null)
+            {
+                Characters.Add(new CharacterEntry
+                {
+                    Name = name,
+                    HomeWorldId = homeWorldId,
+                    Hidden = hidden,
+                });
+                return true;
+            }
+
+            if (entry.Hidden == hidden)
+                return false;
+
+            entry.Hidden = hidden;
+            return true;
+        }
 
         public bool IsPrimaryButtonConfigured()
             => HasValue(Text) && HasValue(Link);
