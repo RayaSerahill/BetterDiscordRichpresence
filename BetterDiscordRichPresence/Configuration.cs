@@ -5,12 +5,21 @@ using Dalamud.Plugin;
 
 namespace BetterDiscordRichPresence
 {
-    // Represents a single zone-specific image entry
+    // What Discord gets to see while the character is in a zone
+    public enum ZoneVisibility
+    {
+        Show = 0,
+        HideLocation = 1,
+        HidePresence = 2,
+    }
+
+    // Represents a single zone-specific entry: its image and what the zone lets Discord see
     public class ZoneImage
     {
         public bool   Enabled  { get; set; } = true;
         public string Area     { get; set; } = string.Empty;
         public string ImageUrl { get; set; } = string.Empty;
+        public ZoneVisibility Visibility { get; set; } = ZoneVisibility.Show;
     }
 
     public class WidgetFreeCompanyCacheEntry
@@ -25,6 +34,13 @@ namespace BetterDiscordRichPresence
     public class Configuration : IPluginConfiguration
     {
         public int Version { get; set; } = 0;
+
+        // Master switch for rich presence, also flipped by /drp on, off and toggle
+        public bool PresenceEnabled { get; set; } = true;
+
+        // Stands in for {Location} in zones that hide their location
+        public const string DefaultHiddenLocationText = "a private place";
+        public string HiddenLocationText { get; set; } = DefaultHiddenLocationText;
 
         // Primary button settings
         public bool   Enabled  { get; set; } = false;

@@ -33,6 +33,7 @@ namespace BetterDiscordRichPresence
         [PluginService] private static IUnlockState UnlockState { get; set; } = null!;
         [PluginService] internal static IPluginLog Log { get; private set; } = null!;
         [PluginService] private static IPartyList PartyList { get; set; } = null!;
+        [PluginService] private static IChatGui ChatGui { get; set; } = null!;
 
         private const string CommandName = "/drp";
         private static readonly TimeSpan WidgetLoginUpdateDelay = TimeSpan.FromSeconds(5);
@@ -86,7 +87,8 @@ namespace BetterDiscordRichPresence
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open Discord Rich Presence configuration"
+                HelpMessage = "Open Discord Rich Presence configuration. " +
+                              "/drp on, off or toggle shows or pauses rich presence, /drp refresh sends it again."
             });
 
             PluginInterface.UiBuilder.Draw += DrawUI;
@@ -245,6 +247,36 @@ namespace BetterDiscordRichPresence
             {
                 configWindow.ShowDebugTab();
             }
+            else if (trimmedArgs.Equals("on", StringComparison.OrdinalIgnoreCase))
+            {
+                SetPresenceEnabledFromCommand(true);
+            }
+            else if (trimmedArgs.Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                SetPresenceEnabledFromCommand(false);
+            }
+            else if (trimmedArgs.Equals("toggle", StringComparison.OrdinalIgnoreCase))
+            {
+                SetPresenceEnabledFromCommand(!Configuration.PresenceEnabled);
+            }
+        }
+
+        private void SetPresenceEnabledFromCommand(bool enabled)
+        {
+            SetPresenceEnabled(enabled);
+            ChatGui.Print(enabled ? "Rich presence is on." : "Rich presence is paused.", "DRP");
+        }
+
+        // Turning rich presence off clears it from Discord right away, turning it on sends it again.
+        internal void SetPresenceEnabled(bool enabled)
+        {
+            if (Configuration.PresenceEnabled != enabled)
+            {
+                Configuration.PresenceEnabled = enabled;
+                Configuration.Save();
+            }
+
+            UpdateRichPresence();
         }
 
         private void OnLogout(int type, int code)
@@ -253,6 +285,11 @@ namespace BetterDiscordRichPresence
             lastPartySize = -1;
             lastPartyState = string.Empty;
 
+            ClearRichPresence();
+        }
+
+        private void ClearRichPresence()
+        {
             if (discordService?.IsInitialized == true)
                 discordService.ClearPresence();
         }
@@ -465,6 +502,7 @@ namespace BetterDiscordRichPresence
             var job = string.Empty;
             var jobAbbreviation = string.Empty;
             var level = string.Empty;
+            var locationName = GetCurrentLocationName();
 
             if (character != null)
             {
@@ -493,7 +531,7 @@ namespace BetterDiscordRichPresence
                 characterName,
                 currentWorld,
                 homeWorld,
-                GetCurrentLocationName(),
+                GetShownLocationName(locationName, FindZoneMatch(locationName)),
                 job,
                 jobAbbreviation,
                 level,
@@ -722,19 +760,34 @@ namespace BetterDiscordRichPresence
 
         private void SendRichPresence()
         {
+            if (!Configuration.PresenceEnabled)
+            {
+                ClearRichPresence();
+                return;
+            }
+
             if (discordService == null || !discordService.IsInitialized)
                 InitializeDiscord();
 
             if (!ClientState.IsLoggedIn || discordService == null || !discordService.IsInitialized)
                 return;
 
+            var territoryName = GetCurrentLocationName();
+            Log.Information("{TerritoryIsd}", ClientState.TerritoryType);
+
+            // Checked before the character is needed, so a zone that hides rich presence clears it
+            // even while the character is still loading in.
+            var zoneMatch = FindZoneMatch(territoryName);
+            if (zoneMatch?.Visibility == ZoneVisibility.HidePresence)
+            {
+                discordService.ClearPresence();
+                return;
+            }
+
             var character = ObjectTable.LocalPlayer;
             if (character == null)
                 return;
 
-            var territoryName = GetCurrentLocationName();
-            Log.Information("{TerritoryIsd}", ClientState.TerritoryType);
-            
             var partySize = GetPartySize();
             var maxParty = 4;
 
@@ -745,9 +798,7 @@ namespace BetterDiscordRichPresence
             var statusContext = new StatusTextPlaceholderContext(
                 character.Name.TextValue,
                 partyString,
-                territoryName);
-
-            var zoneMatch = FindZoneMatch(territoryName);
+                GetShownLocationName(territoryName, zoneMatch));
 
             string imageKey;
             if (zoneMatch != null && !string.IsNullOrEmpty(zoneMatch.ImageUrl))
@@ -847,9 +898,20 @@ namespace BetterDiscordRichPresence
             return string.Join("|", parts);
         }
 
+        // What {Location} resolves to: the zone's name, or the hidden location text when the zone's
+        // entry hides its location or its whole rich presence.
+        private string GetShownLocationName(string locationName, ZoneImage? zoneMatch)
+            => zoneMatch is { Visibility: not ZoneVisibility.Show }
+                ? Configuration.HiddenLocationText ?? Configuration.DefaultHiddenLocationText
+                : locationName;
+
         private ZoneImage? FindZoneMatch(object territoryNameObj)
         {
             var territoryName = territoryNameObj?.ToString() ?? string.Empty;
+
+            // Logged out there is no location, and it must not match a zone entry left blank.
+            if (string.IsNullOrEmpty(territoryName))
+                return null;
 
             foreach (var z in Configuration.ZoneImages)
             {
