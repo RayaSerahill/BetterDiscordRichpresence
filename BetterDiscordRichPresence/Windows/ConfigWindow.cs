@@ -270,10 +270,12 @@ namespace BetterDiscordRichPresence.Windows
                 return;
 
             // The two text columns share whatever width the fixed ones leave, so the table
-            // fits the window instead of running past its edge.
+            // fits the window instead of running past its edge. They need a set weight: without
+            // one ImGui weighs them by their contents every frame, and inputs that fill their
+            // column make that drift until one column has eaten the other.
             ImGui.TableSetupColumn("On", ImGuiTableColumnFlags.WidthFixed, 34f);
-            ImGui.TableSetupColumn("Zone", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Image URL", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Zone", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn("Image URL", ImGuiTableColumnFlags.WidthStretch, 1f);
             ImGui.TableSetupColumn("Visibility", ImGuiTableColumnFlags.WidthFixed, 130f);
             ImGui.TableSetupColumn("##bd_zone_remove", ImGuiTableColumnFlags.WidthFixed, 65f);
             ImGui.TableHeadersRow();
@@ -349,8 +351,8 @@ namespace BetterDiscordRichPresence.Windows
             if (!ImGui.BeginTable("bd_characters_table", 4, ImGuiTableFlags.SizingStretchProp))
                 return;
 
-            ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch, 1f);
             ImGui.TableSetupColumn("Visibility", ImGuiTableColumnFlags.WidthFixed, 130f);
             ImGui.TableSetupColumn("##bd_character_remove", ImGuiTableColumnFlags.WidthFixed, 65f);
             ImGui.TableHeadersRow();
@@ -559,8 +561,8 @@ namespace BetterDiscordRichPresence.Windows
                 return;
 
             ImGui.TableSetupColumn("##bd_widget_stat_name", ImGuiTableColumnFlags.WidthFixed, 160f);
-            ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Label", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthStretch, 1f);
+            ImGui.TableSetupColumn("Label", ImGuiTableColumnFlags.WidthStretch, 1f);
             ImGui.TableHeadersRow();
 
             DrawWidgetStat(1, () => configuration.WidgetStat1Value, value => configuration.WidgetStat1Value = value, () => configuration.WidgetStat1Label, value => configuration.WidgetStat1Label = value);
