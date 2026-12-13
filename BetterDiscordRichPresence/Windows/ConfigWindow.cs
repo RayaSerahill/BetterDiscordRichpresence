@@ -85,7 +85,8 @@ namespace BetterDiscordRichPresence.Windows
 
             var allFieldsComplete = configuration.IsWidgetConfigured();
             var characterAllowed = plugin.IsCurrentCharacterAllowedForWidget();
-            var canUpdate = allFieldsComplete && characterAllowed && widgetUpdateTask == null;
+            var characterHidden = plugin.IsCurrentCharacterHidden();
+            var canUpdate = allFieldsComplete && characterAllowed && !characterHidden && widgetUpdateTask == null;
 
             if (!canUpdate)
                 ImGui.BeginDisabled();
@@ -113,6 +114,8 @@ namespace BetterDiscordRichPresence.Windows
                 ImGui.TextDisabled("Sending request...");
             else if (!allFieldsComplete)
                 ImGui.TextDisabled("Complete every field to enable the update.");
+            else if (characterHidden)
+                ImGui.TextDisabled("The current character is hidden.");
             else if (!characterAllowed)
                 ImGui.TextDisabled("The current character does not match the filter.");
 
@@ -477,6 +480,9 @@ namespace BetterDiscordRichPresence.Windows
             ImGui.TextWrapped("These are the general settings affecting rich presence only");
             DrawPresenceToggle();
 
+            if (ImGui.CollapsingHeader("Characters", ImGuiTreeNodeFlags.DefaultOpen))
+                DrawCharacterSettings();
+
             if (ImGui.CollapsingHeader("Status text", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawStatusTextSettings();
 
@@ -501,6 +507,102 @@ namespace BetterDiscordRichPresence.Windows
             ImGui.TextWrapped("Rich presence is paused. Discord shows nothing from it until you turn it back on.");
             ImGui.PopStyleColor();
         }
+
+        private void DrawCharacterSettings()
+        {
+            configuration.Characters ??= new();
+
+            ImGui.TextWrapped("Pick which of your characters Discord gets to hear about. A hidden character sends nothing at all, no rich presence and no widget updates. Handy for alts ^^");
+
+            DrawCurrentCharacterVisibility();
+
+            var hideUnlisted = configuration.HideUnlistedCharacters;
+            if (ImGui.Checkbox("Hide every character that is not on the list", ref hideUnlisted))
+                UpdateCharacterConfig(() => configuration.HideUnlistedCharacters = hideUnlisted);
+            ImGui.TextDisabled("With this on only the characters listed as shown are visible, so a new alt starts out hidden.");
+
+            if (configuration.Characters.Count == 0)
+                return;
+
+            if (!ImGui.BeginTable("bd_characters_table", 4, ImGuiTableFlags.SizingStretchProp))
+                return;
+
+            ImGui.TableSetupColumn("Character", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Visibility", ImGuiTableColumnFlags.WidthFixed, 130f);
+            ImGui.TableSetupColumn("Delete", ImGuiTableColumnFlags.WidthFixed, 65f);
+
+            for (var i = 0; i < configuration.Characters.Count; i++)
+            {
+                var entry = configuration.Characters[i];
+                ImGui.TableNextRow();
+
+                ImGui.TableSetColumnIndex(0);
+                ImGui.AlignTextToFramePadding();
+                ImGui.Text(entry.Name);
+
+                ImGui.TableSetColumnIndex(1);
+                ImGui.AlignTextToFramePadding();
+                ImGui.Text(plugin.GetWorldName(entry.HomeWorldId));
+
+                ImGui.TableSetColumnIndex(2);
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.BeginCombo($"##character_visibility_{i}", DescribeCharacterVisibility(entry.Hidden)))
+                {
+                    if (ImGui.Selectable(DescribeCharacterVisibility(false), !entry.Hidden))
+                        UpdateCharacterConfig(() => entry.Hidden = false);
+
+                    if (ImGui.Selectable(DescribeCharacterVisibility(true), entry.Hidden))
+                        UpdateCharacterConfig(() => entry.Hidden = true);
+
+                    ImGui.EndCombo();
+                }
+
+                ImGui.TableSetColumnIndex(3);
+                if (ImGui.Button($"Remove##character_remove_{i}"))
+                {
+                    UpdateCharacterConfig(() => configuration.Characters.RemoveAt(i));
+                    break;
+                }
+            }
+
+            ImGui.EndTable();
+        }
+
+        // Says whether the character being played is shown or hidden right now, with a button to
+        // flip it. The button lists the character when it is not on the list yet.
+        private void DrawCurrentCharacterVisibility()
+        {
+            var current = plugin.GetCurrentCharacter();
+            if (current == null)
+            {
+                ImGui.TextDisabled("Log in to a character to show or hide it here.");
+                return;
+            }
+
+            var character = current.Value;
+            var hidden = configuration.IsCharacterHidden(character.Name, character.HomeWorldId);
+            var worldName = plugin.GetWorldName(character.HomeWorldId);
+
+            ImGui.AlignTextToFramePadding();
+            if (hidden)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, WarningColor);
+                ImGui.Text($"Playing {character.Name} ({worldName}), who is hidden.");
+                ImGui.PopStyleColor();
+            }
+            else
+            {
+                ImGui.Text($"Playing {character.Name} ({worldName}), who is shown.");
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button(hidden ? "Show this character" : "Hide this character"))
+                plugin.SetCharacterHidden(character, !hidden);
+        }
+
+        private static string DescribeCharacterVisibility(bool hidden)
+            => hidden ? "Hidden" : "Shown";
 
         private void DrawStatusTextSettings()
         {
@@ -592,6 +694,9 @@ namespace BetterDiscordRichPresence.Windows
             if (!info.IsWidgetConfigured)
                 return "Waiting for complete widget configuration";
 
+            if (info.IsCurrentCharacterHidden)
+                return "Paused while the character is hidden";
+
             if (!info.IsCurrentCharacterAllowed)
                 return "Paused by character filter";
 
@@ -620,6 +725,13 @@ namespace BetterDiscordRichPresence.Windows
         // Zone entries decide what Discord may see, so a change to one is sent out right away
         // instead of waiting for the next zone or party change.
         private void UpdateZoneConfig(Action applyChanges)
+        {
+            UpdateConfig(applyChanges);
+            plugin.UpdateRichPresence();
+        }
+
+        // Who is hidden decides what Discord may see as well, so it is sent out right away too.
+        private void UpdateCharacterConfig(Action applyChanges)
         {
             UpdateConfig(applyChanges);
             plugin.UpdateRichPresence();
