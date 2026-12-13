@@ -390,9 +390,7 @@ namespace BetterDiscordRichPresence
                 return new WidgetUpdateResult(false, "Complete every widget field before updating.");
 
             if (IsCurrentCharacterHidden())
-                return new WidgetUpdateResult(
-                    false,
-                    "The current character is hidden, so the widget is left as it is.");
+                return new WidgetUpdateResult(false, "The current character is hidden.");
 
             if (!IsCurrentCharacterAllowedForWidget())
                 return new WidgetUpdateResult(
