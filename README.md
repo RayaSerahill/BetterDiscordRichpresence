@@ -13,6 +13,7 @@
 - `/drp refresh` command to refresh your status whenever you want.
 - `/drp on`, `/drp off` and `/drp toggle` to show or pause your rich presence.
 - Hide your location, or your whole rich presence, in the zones you pick. Your house stays your secret.
+- Hide the characters you pick, or every character that is not on your list. A hidden alt sends no rich presence and no widget updates.
 
 ---
 

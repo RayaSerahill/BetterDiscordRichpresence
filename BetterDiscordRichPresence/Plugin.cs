@@ -34,6 +34,7 @@ namespace BetterDiscordRichPresence
         [PluginService] internal static IPluginLog Log { get; private set; } = null!;
         [PluginService] private static IPartyList PartyList { get; set; } = null!;
         [PluginService] private static IChatGui ChatGui { get; set; } = null!;
+        [PluginService] private static IPlayerState PlayerState { get; set; } = null!;
 
         private const string CommandName = "/drp";
         private static readonly TimeSpan WidgetLoginUpdateDelay = TimeSpan.FromSeconds(5);
@@ -57,6 +58,8 @@ namespace BetterDiscordRichPresence
         private ExcelSheet<TripleTriadCard>? tripleTriadCards;
         private ExcelSheet<Mount>? mounts;
         private ExcelSheet<Companion>? companions;
+        private ExcelSheet<World>? worlds;
+        private readonly Dictionary<uint, string> worldNames = new();
         private int tripleTriadCardTotal = -1;
         private int mountTotal = -1;
         private int companionTotal = -1;
@@ -190,6 +193,63 @@ namespace BetterDiscordRichPresence
 
         internal void OpenGuideWindow() => guideWindow.Open();
 
+        // Who is being played right now, or null when nobody is. The player state is loaded before
+        // the character object shows up, so it covers the moments right after logging in.
+        internal CharacterIdentity? GetCurrentCharacter()
+        {
+            var character = ObjectTable.LocalPlayer;
+            var identity = character == null
+                ? null
+                : CreateCharacterIdentity(character.Name.TextValue, character.HomeWorld.RowId);
+
+            if (identity != null)
+                return identity;
+
+            return PlayerState.IsLoaded
+                ? CreateCharacterIdentity(PlayerState.CharacterName, PlayerState.HomeWorld.RowId)
+                : null;
+        }
+
+        private static CharacterIdentity? CreateCharacterIdentity(string? name, uint homeWorldId)
+        {
+            name = name?.Trim();
+            return string.IsNullOrEmpty(name) || homeWorldId == 0
+                ? null
+                : new CharacterIdentity(name, homeWorldId);
+        }
+
+        // A hidden character sends nothing to Discord, no rich presence and no widget updates.
+        internal bool IsCurrentCharacterHidden()
+        {
+            var character = GetCurrentCharacter();
+            return character != null
+                   && Configuration.IsCharacterHidden(character.Value.Name, character.Value.HomeWorldId);
+        }
+
+        // Hiding the character being played clears its rich presence right away, showing it sends
+        // it again.
+        internal void SetCharacterHidden(CharacterIdentity character, bool hidden)
+        {
+            if (Configuration.SetCharacterHidden(character.Name, character.HomeWorldId, hidden))
+                Configuration.Save();
+
+            UpdateRichPresence();
+        }
+
+        internal string GetWorldName(uint worldId)
+        {
+            if (worldNames.TryGetValue(worldId, out var cachedName))
+                return cachedName;
+
+            worlds ??= DataManager.GetExcelSheet<World>();
+            var name = worlds.GetRowOrDefault(worldId)?.Name.ToString();
+            if (string.IsNullOrEmpty(name))
+                name = $"World {worldId}";
+
+            worldNames[worldId] = name;
+            return name;
+        }
+
         internal bool IsCurrentCharacterAllowedForWidget()
         {
             var characterFilter = Configuration.WidgetCharacterNameFilter?.Trim();
@@ -320,13 +380,17 @@ namespace BetterDiscordRichPresence
                 automaticWidgetUpdateTask is { IsCompleted: false },
                 ClientState.IsLoggedIn,
                 Configuration.IsWidgetConfigured(),
-                IsCurrentCharacterAllowedForWidget());
+                IsCurrentCharacterAllowedForWidget(),
+                IsCurrentCharacterHidden());
         }
 
         private async Task<WidgetUpdateResult> SendWidgetUpdateAsync()
         {
             if (!Configuration.IsWidgetConfigured())
                 return new WidgetUpdateResult(false, "Complete every widget field before updating.");
+
+            if (IsCurrentCharacterHidden())
+                return new WidgetUpdateResult(false, "The current character is hidden.");
 
             if (!IsCurrentCharacterAllowedForWidget())
                 return new WidgetUpdateResult(
@@ -362,7 +426,7 @@ namespace BetterDiscordRichPresence
             if (!Configuration.IsWidgetConfigured())
                 return;
 
-            if (!IsCurrentCharacterAllowedForWidget())
+            if (IsCurrentCharacterHidden() || !IsCurrentCharacterAllowedForWidget())
                 return;
 
             ScheduleNextAutomaticWidgetUpdate(now);
@@ -401,6 +465,13 @@ namespace BetterDiscordRichPresence
             if (ObjectTable.LocalPlayer == null && now < loginWidgetUpdateDeadline)
             {
                 loginWidgetUpdateTime = now.AddSeconds(1);
+                return;
+            }
+
+            if (IsCurrentCharacterHidden())
+            {
+                pendingLoginWidgetUpdate = false;
+                Log.Information("Skipped the Discord widget login update because the character is hidden.");
                 return;
             }
 
@@ -760,7 +831,9 @@ namespace BetterDiscordRichPresence
 
         private void SendRichPresence()
         {
-            if (!Configuration.PresenceEnabled)
+            // A hidden character is treated like paused rich presence: whatever Discord still shows
+            // is cleared and nothing new is sent.
+            if (!Configuration.PresenceEnabled || IsCurrentCharacterHidden())
             {
                 ClearRichPresence();
                 return;
@@ -930,5 +1003,8 @@ namespace BetterDiscordRichPresence
         bool IsUpdateRunning,
         bool IsLoggedIn,
         bool IsWidgetConfigured,
-        bool IsCurrentCharacterAllowed);
+        bool IsCurrentCharacterAllowed,
+        bool IsCurrentCharacterHidden);
+
+    internal readonly record struct CharacterIdentity(string Name, uint HomeWorldId);
 }
