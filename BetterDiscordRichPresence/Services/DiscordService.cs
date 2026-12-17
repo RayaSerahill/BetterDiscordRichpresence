@@ -217,16 +217,6 @@ namespace BetterDiscordRichPresence.Services
             }
         }
 
-        // Turning logging on midway would leave the log without the connection it already has
-        internal void LogConnectionStatus()
-        {
-            var status = GetConnectionStatus();
-            LogInformation(
-                "Discord logging is on. Requested IPC pipe: {Pipe}. Connection: {Connection}.",
-                DescribePipe(plugin.Configuration.GetDiscordPipe()),
-                DescribeConnection(status));
-        }
-
         public void Dispose()
         {
             rpcBridgeProcess?.Dispose();

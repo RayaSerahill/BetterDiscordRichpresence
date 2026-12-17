@@ -339,6 +339,52 @@ namespace BetterDiscordRichPresence
             UpdateRichPresence();
         }
 
+        // A new pipe is used right away, so pipes can be tried one after another without
+        // restarting the game.
+        internal void SetDiscordPipe(int pipe)
+        {
+            if (Configuration.DiscordPipe == pipe)
+                return;
+
+            Configuration.DiscordPipe = pipe;
+            Configuration.Save();
+
+            try
+            {
+                discordService?.Reconnect();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to reconnect to Discord on the new IPC pipe.");
+            }
+        }
+
+        // Turned on midway, the log would miss the connection that is already there, so it starts
+        // with where things stand.
+        internal void SetDiscordDebugLogging(bool enabled)
+        {
+            if (Configuration.DiscordDebugLogging == enabled)
+                return;
+
+            Configuration.DiscordDebugLogging = enabled;
+            Configuration.Save();
+
+            if (enabled)
+                Log.Information(
+                    "[Discord] Discord logging is on. Requested IPC pipe: {RequestedPipe}. Connection: {Connection}.",
+                    DiscordService.DescribePipe(Configuration.GetDiscordPipe()),
+                    DiscordService.DescribeConnection(GetDiscordConnectionStatus()));
+        }
+
+        internal DiscordConnectionStatus GetDiscordConnectionStatus()
+            => discordService?.GetConnectionStatus()
+               ?? new DiscordConnectionStatus(
+                   DiscordConnectionState.NotStarted,
+                   Configuration.GetDiscordPipe(),
+                   -1,
+                   0,
+                   string.Empty);
+
         private void OnLogout(int type, int code)
         {
             pendingLoginWidgetUpdate = false;
