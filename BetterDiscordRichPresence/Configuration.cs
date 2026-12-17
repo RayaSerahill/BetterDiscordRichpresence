@@ -80,6 +80,17 @@ namespace BetterDiscordRichPresence
         // Starts WineRPCBridge under Wine/Linux so native Discord can receive RPC updates
         public bool RPCBridgeEnabled { get; set; } = true;
 
+        // The Discord IPC pipe to connect to first, 0 to 9. Automatic searches from pipe 0, which is
+        // what the plugin has always done. Discord's Phoenix client opens more than one pipe, so
+        // picking one by hand is a way to find out which of them answers.
+        public const int AutomaticDiscordPipe = -1;
+        public const int HighestDiscordPipe = 9;
+        public int DiscordPipe { get; set; } = AutomaticDiscordPipe;
+
+        // Writes Discord connection details to the Dalamud log: the pipes tried, the pipe that
+        // answered, handshake errors and disconnections.
+        public bool DiscordDebugLogging { get; set; } = false;
+
         // Discord widget profile settings
         public string WidgetCharacterNameFilter { get; set; } = string.Empty;
         public string WidgetApplicationId     { get; set; } = string.Empty;
@@ -173,6 +184,11 @@ namespace BetterDiscordRichPresence
             entry.Hidden = hidden;
             return true;
         }
+
+        // A pipe outside 0 to 9 makes DiscordRPC throw, so a hand-edited config falls back to
+        // automatic instead.
+        public int GetDiscordPipe()
+            => DiscordPipe is >= 0 and <= HighestDiscordPipe ? DiscordPipe : AutomaticDiscordPipe;
 
         public bool IsPrimaryButtonConfigured()
             => HasValue(Text) && HasValue(Link);
