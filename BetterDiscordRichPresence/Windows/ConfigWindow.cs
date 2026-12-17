@@ -23,7 +23,7 @@ namespace BetterDiscordRichPresence.Windows
         private Task<WidgetUpdateResult>? widgetUpdateTask;
         private string widgetUpdateStatus = string.Empty;
         private bool? widgetUpdateSucceeded;
-        private bool debugTabVisible;
+        private bool developerSettingsVisible;
         private bool selectDebugTab;
 
         public ConfigWindow(Plugin plugin)
@@ -51,16 +51,13 @@ namespace BetterDiscordRichPresence.Windows
             DrawTab("Characters", DrawCharacterSettings);
             DrawTab("Widget", DrawWidgetSettings);
 
-            if (debugTabVisible)
+            var debugTabFlags = selectDebugTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            if (ImGui.BeginTabItem("Debug", debugTabFlags))
             {
-                var debugTabFlags = selectDebugTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
-                if (ImGui.BeginTabItem("Debug", debugTabFlags))
-                {
-                    selectDebugTab = false;
-                    ImGui.Spacing();
-                    DrawDebugSettings();
-                    ImGui.EndTabItem();
-                }
+                selectDebugTab = false;
+                ImGui.Spacing();
+                DrawDebugSettings();
+                ImGui.EndTabItem();
             }
 
             ImGui.EndTabBar();
@@ -76,9 +73,11 @@ namespace BetterDiscordRichPresence.Windows
             ImGui.EndTabItem();
         }
 
+        // The Debug tab is always there for the Discord connection. /drp debug opens it and adds
+        // the settings only a developer should touch.
         internal void ShowDebugTab()
         {
-            debugTabVisible = true;
+            developerSettingsVisible = true;
             selectDebugTab = true;
             IsOpen = true;
         }
@@ -659,6 +658,12 @@ namespace BetterDiscordRichPresence.Windows
 
         private void DrawDebugSettings()
         {
+            DrawDiscordConnectionSettings();
+
+            if (!developerSettingsVisible)
+                return;
+
+            ImGui.Separator();
             ImGui.Text("Discord Application ID");
             ImGui.SameLine();
             var discordApp = configuration.DiscordApp ?? string.Empty;
@@ -674,6 +679,73 @@ namespace BetterDiscordRichPresence.Windows
 
             ImGui.Separator();
             DrawAutomaticWidgetUpdateDebug();
+        }
+
+        private void DrawDiscordConnectionSettings()
+        {
+            var debugLogging = configuration.DiscordDebugLogging;
+            if (ImGui.Checkbox("Log Discord connection", ref debugLogging))
+                plugin.SetDiscordDebugLogging(debugLogging);
+
+            ImGui.TextDisabled("Pipes tried, the pipe that answered, handshake errors and disconnections go to /xllog.");
+
+            ImGui.Spacing();
+            ImGui.AlignTextToFramePadding();
+            ImGui.Text("Discord IPC pipe");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(150f);
+            var selectedPipe = configuration.GetDiscordPipe();
+            if (ImGui.BeginCombo("##bd_discord_pipe", DescribeDiscordPipeOption(selectedPipe)))
+            {
+                for (var pipe = Configuration.AutomaticDiscordPipe; pipe <= Configuration.HighestDiscordPipe; pipe++)
+                {
+                    if (ImGui.Selectable(DescribeDiscordPipeOption(pipe), pipe == selectedPipe))
+                        plugin.SetDiscordPipe(pipe);
+                }
+
+                ImGui.EndCombo();
+            }
+
+            DrawHelpMarker(
+                "Picking a pipe by hand may fix connection problems with Discord's new Phoenix client, " +
+                "which opens more than one pipe.\n\n" +
+                "The pipe you pick is tried first, then the ones after it. Automatic starts at pipe 0, " +
+                "the same as IPC Pipe 0. A new pipe reconnects right away.");
+
+            DrawDiscordConnectionStatus();
+        }
+
+        private void DrawDiscordConnectionStatus()
+        {
+            var status = plugin.GetDiscordConnectionStatus();
+
+            ImGui.Text($"Connection: {DiscordService.DescribeConnection(status)}");
+            if (status.State == DiscordConnectionState.NotStarted)
+                ImGui.TextDisabled("Connects once rich presence is sent.");
+
+            if (string.IsNullOrEmpty(status.LastProblem))
+                return;
+
+            ImGui.PushStyleColor(ImGuiCol.Text, WarningColor);
+            ImGui.TextWrapped(status.LastProblem);
+            ImGui.PopStyleColor();
+        }
+
+        private static string DescribeDiscordPipeOption(int pipe)
+            => pipe == Configuration.AutomaticDiscordPipe ? "Automatic" : $"IPC Pipe {pipe}";
+
+        private static void DrawHelpMarker(string text)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled("(?)");
+            if (!ImGui.IsItemHovered())
+                return;
+
+            ImGui.BeginTooltip();
+            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30f);
+            ImGui.TextUnformatted(text);
+            ImGui.PopTextWrapPos();
+            ImGui.EndTooltip();
         }
 
         private void DrawAutomaticWidgetUpdateDebug()
